@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Alien Shooter Game</title>
+<style>
+  /* Reset & layout */
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: black;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    touch-action: none; /* prevent scrolling on touch */
+  }
+
+  #gameCanvas {
+    width: 100vw;
+    max-height: 80vh;
+    height: auto;
+    background: black;
+    image-rendering: pixelated;
+    display: block;
+  }
+
+  #controls {
+    margin-top: 10px;
+    user-select: none;
+  }
+
+  #controls button {
+    font-size: 2rem;
+    padding: 10px 15px;
+    margin: 0 10px;
+    background: #222;
+    border: 2px solid #0ff;
+    color: #0ff;
+    border-radius: 8px;
+    cursor: pointer;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #controls button:active {
+    background: #0ff;
+    color: black;
+  }
+
+  #gameOver {
+    position: fixed;
+    top: 40%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(0,0,0,0.85);
+    border: 3px solid #0ff;
+    padding: 30px 50px;
+    font-size: 2rem;
+    color: #0ff;
+    display: none;
+    text-align: center;
+    user-select: none;
+    border-radius: 10px;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas" width="600" height="800"></canvas>
+
+<div id="controls">
+  <button id="leftBtn">◀️</button>
+  <button id="shootBtn">🔥</button>
+  <button id="rightBtn">▶️</button>
+</div>
+
+<div id="gameOver">Game Over!<br><button id="restartBtn">Restart</button></div>
+
+<script>
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  function resizeCanvas() {
+    canvas.width = canvas.clientWidth;
+    canvas.height = canvas.clientHeight;
+  }
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+
+  const player = {
+    x: canvas.width / 2 - 12,
+    y: canvas.height - 50,
+    width: 25,
+    height: 25,
+    speed: 7,
+    color: 'lime'
+  };
+
+  const lasers = [];
+  const aliens = [];
+  let keys = {};
+  let gameLoop;
+  let spawnInterval;
+  let isGameOver = false;
+
+  // Stars with bigger size
+  const stars = [];
+  for (let i = 0; i < 100; i++) {
+    stars.push({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      size: Math.random() > 0.8 ? 4 : 2
+    });
+  }
+
+  // Keyboard input
+  document.addEventListener('keydown', e => {
+    keys[e.key] = true;
+    if (e.key === ' ') shootLaser();
+  });
+  document.addEventListener('keyup', e => keys[e.key] = false);
+
+  // Buttons
+  const leftBtn = document.getElementById('leftBtn');
+  const rightBtn = document.getElementById('rightBtn');
+  const shootBtn = document.getElementById('shootBtn');
+
+  function preventDefault(e) { e.preventDefault(); }
+
+  // LEFT BUTTON
+  leftBtn.addEventListener('touchstart', e => { keys['ArrowLeft'] = true; preventDefault(e); });
+  leftBtn.addEventListener('touchend', e => { keys['ArrowLeft'] = false; preventDefault(e); });
+  leftBtn.addEventListener('mousedown', e => { keys['ArrowLeft'] = true; });
+  leftBtn.addEventListener('mouseup', e => { keys['ArrowLeft'] = false; });
+
+  // RIGHT BUTTON
+  rightBtn.addEventListener('touchstart', e => { keys['ArrowRight'] = true; preventDefault(e); });
+  rightBtn.addEventListener('touchend', e => { keys['ArrowRight'] = false; preventDefault(e); });
+  rightBtn.addEventListener('mousedown', e => { keys['ArrowRight'] = true; });
+  rightBtn.addEventListener('mouseup', e => { keys['ArrowRight'] = false; });
+
+  // SHOOT BUTTON
+  shootBtn.addEventListener('touchstart', e => { shootLaser(); preventDefault(e); });
+  shootBtn.addEventListener('mousedown', e => { shootLaser(); });
+
+  // Draw background stars
+  function drawBackground() {
+    ctx.fillStyle = 'black';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'white';
+    stars.forEach(star => {
+      ctx.fillRect(star.x, star.y, star.size, star.size);
+    });
+  }
+
+  // Draw player pixel ship
+  function drawPlayer() {
+    const px = player.x;
+    const py = player.y;
+    const s = 5;
+
+    const ship = [
+      [0, 0, 1, 0, 0],
+      [0, 1, 1, 1, 0],
+      [1, 0, 1, 0, 1],
+      [1, 1, 1, 1, 1],
+      [0, 1, 0, 1, 0]
+    ];
+
+    ctx.fillStyle = player.color;
+    ship.forEach((row, y) =>
+      row.forEach((val, x) => {
+        if (val) ctx.fillRect(px + x * s, py + y * s, s, s);
+      })
+    );
+  }
+
+  function shootLaser() {
+    lasers.push({
+      x: player.x + player.width / 2 - 2,
+      y: player.y,
+      width: 4,
+      height: 15,
+      speed: 10
+    });
+  }
+
+  function drawLasers() {
+    ctx.fillStyle = 'red';
+    lasers.forEach((l, i) => {
+      l.y -= l.speed;
+      if (l.y + l.height < 0) lasers.splice(i, 1);
+      else ctx.fillRect(l.x, l.y, l.width, l.height);
+    });
+  }
+
+  function drawAliens() {
+    aliens.forEach((alien, i) => {
+      alien.y += alien.speed;
+
+      const s = 8; 
+      const ax = alien.x;
+      const ay = alien.y;
+
+      const design = [
+        [0,1,0,1,0],
+        [1,0,1,0,1],
+        [1,1,1,1,1],
+        [1,0,1,0,1],
+        [1,0,0,0,1]
+      ];
+
+      ctx.fillStyle = 'aqua';
+      design.forEach((row, y) => {
+        row.forEach((val, x) => {
+          if (val) ctx.fillRect(ax + x * s, ay + y * s, s, s);
+        });
+      });
+
+      lasers.forEach((laser, j) => {
+        if (
+          laser.x < alien.x + alien.width &&
+          laser.x + laser.width > alien.x &&
+          laser.y < alien.y + alien.height &&
+          laser.y + laser.height > alien.y
+        ) {
+          aliens.splice(i, 1);
+          lasers.splice(j, 1);
+        }
+      });
+
+      if (alien.y + alien.height > canvas.height) endGame();
+    });
+  }
+
+  function spawnAlien() {
+    const width = 40;
+    aliens.push({
+      x: Math.random() * (canvas.width - width),
+      y: -40,
+      width,
+      height: 40,
+      speed: 2
+    });
+  }
+
+  function movePlayer() {
+    if (keys['ArrowLeft'] && player.x > 0) player.x -= player.speed;
+    if (keys['ArrowRight'] && player.x + player.width < canvas.width) player.x += player.speed;
+  }
+
+  function game() {
+    drawBackground();
+    movePlayer();
+    drawPlayer();
+    drawLasers();
+    drawAliens();
+  }
+
+  function endGame() {
+    clearInterval(gameLoop);
+    clearInterval(spawnInterval);
+    document.getElementById('gameOver').style.display = 'block';
+    isGameOver = true;
+  }
+
+  function restartGame() {
+    aliens.length = 0;
+    lasers.length = 0;
+    player.x = canvas.width / 2 - 12;
+    document.getElementById('gameOver').style.display = 'none';
+    isGameOver = false;
+    gameLoop = setInterval(game, 1000 / 60);
+    spawnInterval = setInterval(spawnAlien, 1200);
+  }
+
+  document.getElementById('restartBtn').addEventListener('click', restartGame);
+
+  restartGame();
+</script>
+</body>
+</html>
+
